@@ -9,7 +9,7 @@ def load(path="data/jobs.json"):
 
 def normalize_city(city):
     c = city.strip()
-    return CITY_ALIASES.get(c, c.title())
+    return CITY_ALIASES.get(c.lower(), c.title())
 
 def min_years(experience):
     """Smallest number of years a post accepts. 'Fresher'/'Internship' = 0."""
@@ -17,7 +17,7 @@ def min_years(experience):
     if "fresher" in e or "intern" in e:
         return 0
     nums = re.findall(r"\d+", e)
-    return int(nums[-1]) if nums else None
+    return min(int(n) for n in nums) if nums else None
 
 def is_fresher(job):
     """A post is for freshers if it accepts 0 or 1 years."""
@@ -28,7 +28,11 @@ def dedupe(jobs):
     """Remove the same post listed twice (same company + title + city)."""
     seen, out = set(), []
     for j in jobs:
-        k = (j["company"], j["title"], j["city"])
+        k = (
+            j["company"].strip().lower(),
+            j["title"].strip().lower(),
+            normalize_city(j["city"]).lower(),
+        )
         if k not in seen:
             seen.add(k)
             out.append(j)
@@ -36,3 +40,23 @@ def dedupe(jobs):
 
 def fresher_feed(jobs):
     return [dict(j, city=normalize_city(j["city"])) for j in dedupe(jobs) if is_fresher(j)]
+
+
+def search(jobs, city=None, role_contains=None, fresher_only=True):
+    """Deduplicate, filter by city/role/fresher status, normalize city, and sort newest first."""
+    target_city = normalize_city(city).lower() if city and city.strip() else None
+    role_query = role_contains.strip().lower() if role_contains and role_contains.strip() else None
+
+    results = []
+    for j in dedupe(jobs):
+        if fresher_only and not is_fresher(j):
+            continue
+        norm_city = normalize_city(j["city"])
+        if target_city is not None and norm_city.lower() != target_city:
+            continue
+        if role_query is not None and role_query not in j["title"].lower():
+            continue
+        results.append(dict(j, city=norm_city))
+
+    results.sort(key=lambda j: j.get("posted_on") or "", reverse=True)
+    return results
